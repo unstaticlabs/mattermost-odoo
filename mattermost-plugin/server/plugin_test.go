@@ -286,6 +286,43 @@ func TestEnvironmentWinsOverSettings(t *testing.T) {
 	assert.Equal(t, []string{strings.Repeat("f", 40)}, config.webhookKeys())
 }
 
+func TestTheOdooURLMustBeSecure(t *testing.T) {
+	for url, host := range map[string]string{
+		"https://odoo.example.test":     "odoo.example.test",
+		"HTTPS://odoo.example.test":     "odoo.example.test",
+		"http://127.0.0.1:8069":         "127.0.0.1",
+		"http://[::1]:8069":             "::1",
+		"http://localhost:8069":         "localhost",
+		"http://odoo.example.test":      "",
+		"http://localhost.example.test": "",
+		"ftp://127.0.0.1":               "",
+		"odoo.example.test":             "",
+		"":                              "",
+	} {
+		config := &configuration{OdooURL: url, PluginKey: pluginKey}
+		assert.Equal(t, host, config.odooHost(), url)
+		assert.Equal(t, host != "", config.ready(), url)
+	}
+}
+
+func TestTheOdooClientFollowsNoRedirect(t *testing.T) {
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer other.Close()
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirect.Close()
+	p, _ := newPlugin(t, redirect.URL)
+
+	_, err := p.odooClient().ReadTask(t.Context(), "author", "channel", odoo.TaskRef{ID: 1})
+
+	var protocolError *odoo.ProtocolError
+	require.ErrorAs(t, err, &protocolError)
+	assert.Equal(t, http.StatusTemporaryRedirect, protocolError.Status)
+	assert.False(t, reached)
+}
+
 // The build puts plugin.json into a JavaScript template string for the
 // webapp. A backslash there changes the JSON, and the webapp then fails to
 // load.

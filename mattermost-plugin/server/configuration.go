@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/url"
 	"os"
 	"reflect"
@@ -52,13 +53,24 @@ func fromEnv(name, setting string) string {
 func (c *configuration) odooURL() string   { return fromEnv(envOdooURL, c.OdooURL) }
 func (c *configuration) pluginKey() string { return fromEnv(envPluginKey, c.PluginKey) }
 
-// odooHost is the host of the Odoo URL, or "" when it is not a URL.
+// odooHost is the host of the Odoo URL, or "" when the plugin must not use the
+// URL. The requests hold a signature and a user id, so the URL must be https.
+// Only a loopback address can use http, for local development and tests.
 func (c *configuration) odooHost() string {
 	link, err := url.Parse(c.odooURL())
-	if err != nil || link.Scheme == "" {
+	if err != nil {
 		return ""
 	}
-	return link.Hostname()
+	host := link.Hostname()
+	if link.Scheme != "https" && !(link.Scheme == "http" && isLoopback(host)) {
+		return ""
+	}
+	return host
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 // ready is true when the plugin can call Odoo.

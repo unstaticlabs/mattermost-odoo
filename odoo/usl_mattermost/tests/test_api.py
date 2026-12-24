@@ -418,6 +418,19 @@ class TestMattermostApi(HttpCase):
         )
         self.assertFalse(card.needs_push)
 
+    def test_a_new_change_gets_all_its_attempts(self):
+        self._watch("member", self.open_task)
+        card = self.env["usl.mattermost.card"].search([("task_id", "=", self.open_task.id)])
+        given_up = {"needs_push": False, "push_attempts": card_module.MAX_ATTEMPTS}
+        card.write(given_up)
+        self.open_task.name = "Renamed after a long outage"
+        self.assertTrue(card.needs_push)
+        self.assertEqual(card.push_attempts, 0)
+        card.write(given_up)
+        card._usl_mark_all_changed()
+        self.assertTrue(card.needs_push)
+        self.assertEqual(card.push_attempts, 0)
+
     def test_a_failed_send_stays_queued(self):
         self._watch("member", self.open_task)
         card = self.env["usl.mattermost.card"].search([("task_id", "=", self.open_task.id)])
