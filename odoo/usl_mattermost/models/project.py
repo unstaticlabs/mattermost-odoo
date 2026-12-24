@@ -12,8 +12,6 @@ CARD_FIELDS = {
     "user_ids",
     "date_deadline",
     "tag_ids",
-    "priority",
-    "color",
     "project_id",
     "active",
 }

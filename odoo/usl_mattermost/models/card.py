@@ -96,6 +96,20 @@ class UslMattermostCard(models.Model):
         for task_id in sorted(by_task)[:TASKS_PER_RUN]:
             self._usl_push_task(url, keys[0], task_id, by_task[task_id])
 
+    @api.model
+    def _usl_failed_cards(self, response, cards):
+        """The cards that the plugin did not refresh, or all when it does not say."""
+        try:
+            answer = response.json()
+        except ValueError:
+            return cards
+        if not isinstance(answer, dict) or answer.get("error") != "refresh_failed":
+            return cards
+        post_ids = answer.get("failed_posts")
+        if not isinstance(post_ids, list):
+            return cards
+        return cards.filtered(lambda card: card.post_id in post_ids) or cards
+
     def _usl_push_task(self, url, key, task_id, cards):
         body = json.dumps(
             {
@@ -121,6 +135,7 @@ class UslMattermostCard(models.Model):
             ),
         }
         error = False
+        failed = cards
         try:
             response = requests.post(
                 url + TASK_CHANGED_PATH,
@@ -132,11 +147,13 @@ class UslMattermostCard(models.Model):
             )
             if response.status_code != 200:
                 error = f"HTTP {response.status_code}"
+                failed = self._usl_failed_cards(response, cards)
         except requests.RequestException as exc:
             error = type(exc).__name__
         now = fields.Datetime.now()
-        if not error:
-            cards.write(
+        refreshed = cards if not error else cards - failed
+        if refreshed:
+            refreshed.write(
                 {
                     "needs_push": False,
                     "push_attempts": 0,
@@ -144,9 +161,10 @@ class UslMattermostCard(models.Model):
                     "last_push_at": now,
                 },
             )
+        if not error:
             return
         _logger.warning("Task %s: the Mattermost refresh failed: %s", task_id, error)
-        for card in cards:
+        for card in failed:
             attempts = card.push_attempts + 1
             card.write(
                 {

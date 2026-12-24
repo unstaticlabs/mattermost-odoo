@@ -432,6 +432,47 @@ class TestMattermostApi(HttpCase):
         self.assertEqual(card.push_attempts, 1)
         self.assertEqual(card.last_push_error, "HTTP 502")
 
+    def test_only_the_posts_that_failed_stay_queued(self):
+        self._watch("member", self.open_task, post="post-that-works")
+        self._watch("member", self.open_task, post="post-that-fails")
+        cards = self.env["usl.mattermost.card"].search([("task_id", "=", self.open_task.id)])
+        good = cards.filtered(lambda card: card.post_id == "post-that-works")
+        bad = cards - good
+        self.env["ir.config_parameter"].sudo().set_str(
+            card_module.MATTERMOST_URL_PARAMETER,
+            "https://chat.example.test",
+        )
+        answer = Mock(status_code=503)
+        answer.json.return_value = {
+            "v": 1,
+            "ok": False,
+            "error": "refresh_failed",
+            "failed_posts": ["post-that-fails"],
+        }
+        self.open_task.name = "Renamed for two posts"
+        with patch.object(card_module.requests, "post", return_value=answer):
+            self.env["usl.mattermost.card"]._cron_push()
+        self.assertFalse(good.needs_push)
+        self.assertFalse(good.last_push_error)
+        self.assertTrue(bad.needs_push)
+        self.assertEqual(bad.last_push_error, "HTTP 503")
+
+        # An answer that names no known post keeps every card in the queue.
+        for unclear in (ValueError("no JSON"), ["x"], {"error": "refresh_failed", "failed_posts": ["unknown"]}):
+            with self.subTest(answer=str(unclear)):
+                cards.needs_push = True
+                answer.json.side_effect = unclear if isinstance(unclear, Exception) else None
+                answer.json.return_value = unclear
+                with patch.object(card_module.requests, "post", return_value=answer):
+                    self.env["usl.mattermost.card"]._cron_push()
+                self.assertEqual(cards.mapped("needs_push"), [True, True])
+
+    def test_a_field_that_no_card_shows_sends_nothing(self):
+        self._watch("member", self.open_task)
+        card = self.env["usl.mattermost.card"].search([("task_id", "=", self.open_task.id)])
+        self.open_task.write({"priority": "1", "color": 3})
+        self.assertFalse(card.needs_push)
+
     def test_only_an_https_mattermost_url_is_used(self):
         self._watch("member", self.open_task)
         self.open_task.name = "Renamed for the URL test"
