@@ -67,11 +67,24 @@ func (p *Plugin) odooClient() *odoo.Client {
 }
 
 // pocketIDSubject is the Pocket ID user id of a Mattermost user, or "" when
-// the user does not log in with Pocket ID.
+// the user does not log in with Pocket ID or could not be read.
 func (p *Plugin) pocketIDSubject(userID string) string {
+	subject, _ := p.lookUpSubject(userID)
+	return subject
+}
+
+// lookUpSubject is pocketIDSubject with an error when Mattermost could not
+// read a user, so a caller does not take that for a user without Pocket ID.
+func (p *Plugin) lookUpSubject(userID string) (string, error) {
 	user, appErr := p.API.GetUser(userID)
-	if appErr != nil || user.IsBot || user.AuthService != model.ServiceOpenid || user.AuthData == nil {
-		return ""
+	if appErr != nil {
+		if appErr.StatusCode == http.StatusNotFound {
+			return "", nil
+		}
+		return "", appErr
 	}
-	return *user.AuthData
+	if user.IsBot || user.AuthService != model.ServiceOpenid || user.AuthData == nil {
+		return "", nil
+	}
+	return *user.AuthData, nil
 }

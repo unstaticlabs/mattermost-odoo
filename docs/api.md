@@ -127,6 +127,7 @@ A protocol error is an HTTP 4xx or 5xx status with this body:
 | `bad_request` | 400 | The body is not valid JSON, a field is missing or has the wrong type, or the URL has a query string |
 | `unsupported_version` | 400 | `v` is not a version this side accepts |
 | `not_configured` | 503 | The receiver has no key for this direction |
+| `refresh_failed` | 503 | `task-changed` only: the plugin did not refresh the posts in `failed_posts` |
 | `internal_error` | 500 | The receiver failed; its log has the details |
 
 A refusal that concerns the user, the task, or the project is a normal answer:
@@ -258,7 +259,7 @@ other links of the channel. Errors: `no_user`.
 ### `POST /plugins/com.unstaticlabs.odoo/odoo/task-changed`
 
 Odoo sends it after a task changes in a field that a card shows: name, stage,
-state, assignees, deadline, tags, priority, colour, project, or archive state.
+state, assignees, deadline, tags, project, or archive state.
 
 ```json
 {"v": 1, "task_id": 3278, "posts": [{"post_id": "p4w8n2k6r0t5y9u3i7o1a5s8d2", "channel_id": "kq7x3m9pa1b2c3d4e5f6g7h8i9"}]}
@@ -268,10 +269,23 @@ state, assignees, deadline, tags, priority, colour, project, or archive state.
 {"v": 1, "ok": true}
 ```
 
-The plugin reads the task again with `task/read`, as each post's author, and
-updates or empties each card. Odoo sends from a scheduled job, started right
-after the change. A failed send stays queued and is tried again by the next
-run.
+The plugin reads the tasks of each post again with `task/read`, as the post's
+author, and updates or empties each card. It reads only the tasks that already
+have a card on the post, and it does not update a post whose cards are correct.
+If someone edits the post during the read, the plugin starts again with the new
+text.
+
+When the plugin cannot refresh a post, for example because Odoo did not
+answer, it answers 503 with the ids of these posts:
+
+```json
+{"v": 1, "ok": false, "error": "refresh_failed", "failed_posts": ["p4w8n2k6r0t5y9u3i7o1a5s8d2"]}
+```
+
+A post that is deleted is not a failure. Odoo sends from a scheduled job,
+started right after the change. A failed send stays queued and is tried again
+by the next run. After `refresh_failed`, only the posts in `failed_posts` stay
+queued. After any other error, all posts of the task stay queued.
 
 ## Odoo configuration
 

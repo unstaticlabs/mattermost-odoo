@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/mattermost/mattermost/server/public/model"
 
 	"github.com/unstaticlabs/mattermost-odoo/mattermost-plugin/server/odoo"
 )
@@ -69,8 +73,16 @@ func (p *Plugin) handleTaskChanged(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unsupported_version")
 		return
 	}
+	failed := []string{}
 	for _, changed := range change.Posts {
-		p.refreshPost(changed.PostID)
+		if err := p.refreshPost(changed.PostID); err != nil {
+			p.API.LogWarn("Odoo card refresh failed", "post", changed.PostID, "err", err.Error())
+			failed = append(failed, changed.PostID)
+		}
+	}
+	if len(failed) > 0 {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "refresh_failed", "failed_posts": failed})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -101,22 +113,85 @@ func (c *signatureCache) first(signature string, now time.Time) bool {
 	return true
 }
 
-func (p *Plugin) refreshPost(postID string) {
-	post, appErr := p.API.GetPost(postID)
-	if appErr != nil || post.DeleteAt != 0 {
-		return
+// refreshAttempts bounds the new reads after an edit during a refresh.
+const refreshAttempts = 3
+
+var (
+	errOdooUnavailable = errors.New("the plugin could not read Odoo")
+	errPostKeepsMoving = errors.New("the post changed during each attempt")
+)
+
+// refreshPost reads the tasks on the cards of a post again, and updates the
+// cards. An error means that the cards can be old, so Odoo must send the
+// change again. A post that is gone needs no refresh.
+func (p *Plugin) refreshPost(postID string) error {
+	post, err := p.livePost(postID)
+	if err != nil {
+		return err
 	}
+	if post == nil {
+		return nil
+	}
+	for range refreshAttempts {
+		cards, taskIDs, ok := p.refreshedCards(post)
+		if !ok {
+			return errOdooUnavailable
+		}
+		// The read from Odoo takes time. Write to the newest version of the
+		// post, so an edit, a pin, or a reaction from that time stays.
+		latest, err := p.livePost(postID)
+		if err != nil {
+			return err
+		}
+		if latest == nil {
+			return nil
+		}
+		if latest.Message != post.Message || !slices.Equal(taskIDsOf(latest), taskIDsOf(post)) {
+			post = latest
+			continue
+		}
+		updated := applyCards(latest, cards, taskIDs)
+		if sameProps(updated.GetProps(), latest.GetProps()) {
+			return nil
+		}
+		if _, appErr := p.API.UpdatePost(updated); appErr != nil {
+			return appErr
+		}
+		return nil
+	}
+	return errPostKeepsMoving
+}
+
+func (p *Plugin) refreshedCards(post *model.Post) ([]*model.MessageAttachment, []int, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout*3)
 	defer cancel()
-	cards, taskIDs, ok := p.cardsFor(ctx, post, taskIDsOf(post))
-	if !ok {
-		return
+	return p.cardsFor(ctx, post, taskIDsOf(post), true)
+}
+
+// livePost returns nil without an error when the post does not exist now.
+func (p *Plugin) livePost(postID string) (*model.Post, error) {
+	post, appErr := p.API.GetPost(postID)
+	if appErr != nil {
+		if appErr.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, appErr
 	}
-	updated := applyCards(post, cards, taskIDs)
-	if reflect.DeepEqual(updated.GetProps(), post.GetProps()) {
-		return
+	if post.DeleteAt != 0 {
+		return nil, nil
 	}
-	if _, appErr := p.API.UpdatePost(updated); appErr != nil {
-		p.API.LogWarn("Odoo card refresh failed", "post", postID, "err", appErr.Error())
+	return post, nil
+}
+
+// sameProps compares the JSON values, because the props of a stored post hold
+// other Go types than the props that this plugin sets.
+func sameProps(a, b model.StringInterface) bool {
+	var values [2]any
+	for i, props := range []model.StringInterface{a, b} {
+		raw, err := json.Marshal(props)
+		if err != nil || json.Unmarshal(raw, &values[i]) != nil {
+			return false
+		}
 	}
+	return reflect.DeepEqual(values[0], values[1])
 }

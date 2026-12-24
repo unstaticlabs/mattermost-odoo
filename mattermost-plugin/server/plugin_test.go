@@ -294,3 +294,126 @@ func TestManifestHasNoBackslash(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `\`)
 }
+
+// refreshCall sends "task 1 changed" for the post "post".
+func refreshCall(t *testing.T, p *Plugin) *httptest.ResponseRecorder {
+	recorder := httptest.NewRecorder()
+	p.handleTaskChanged(recorder, signedTaskChanged(t, map[string]any{
+		"v": 1, "task_id": 1, "posts": []any{map[string]any{"post_id": "post", "channel_id": "channel"}},
+	}, webhookKey))
+	return recorder
+}
+
+// storedPost is the post as Mattermost returns it from the database.
+func storedPost(t *testing.T, post *model.Post) *model.Post {
+	raw, err := json.Marshal(post)
+	require.NoError(t, err)
+	stored := &model.Post{}
+	require.NoError(t, json.Unmarshal(raw, stored))
+	return stored
+}
+
+func cardPost(message string) *model.Post {
+	post := &model.Post{Id: "post", UserId: "author", ChannelId: "channel", Message: message}
+	model.ParseMessageAttachment(post, []*model.MessageAttachment{{Title: "Old name", Footer: cardFooter}})
+	post.AddProp(propTaskIDs, []int{1})
+	return post
+}
+
+func notFound() *model.AppError {
+	return model.NewAppError("test", "test", nil, "", http.StatusNotFound)
+}
+
+func unavailable() *model.AppError {
+	return model.NewAppError("test", "test", nil, "", http.StatusInternalServerError)
+}
+
+func assertRefreshFailed(t *testing.T, recorder *httptest.ResponseRecorder) {
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+	assert.JSONEq(t, `{"v":1,"ok":false,"error":"refresh_failed","failed_posts":["post"]}`, recorder.Body.String())
+}
+
+func TestAFailedRefreshIsReported(t *testing.T) {
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer broken.Close()
+	working := fakeOdoo(t, map[int]string{1: "New name"}, nil)
+	defer working.Close()
+	link := func(server *httptest.Server) string { return server.URL + "/odoo/tasks/1" }
+
+	t.Run("Odoo fails", func(t *testing.T) {
+		p, api := newPlugin(t, broken.URL)
+		api.On("GetPost", "post").Return(cardPost(link(broken)), nil)
+		api.On("GetUser", "author").Return(pocketIDUser("author"), nil)
+		assertRefreshFailed(t, refreshCall(t, p))
+	})
+	t.Run("the post cannot be read", func(t *testing.T) {
+		p, api := newPlugin(t, working.URL)
+		api.On("GetPost", "post").Return(nil, unavailable())
+		assertRefreshFailed(t, refreshCall(t, p))
+	})
+	t.Run("the author cannot be read", func(t *testing.T) {
+		p, api := newPlugin(t, working.URL)
+		api.On("GetPost", "post").Return(cardPost(link(working)), nil)
+		api.On("GetUser", "author").Return(nil, unavailable())
+		assertRefreshFailed(t, refreshCall(t, p))
+	})
+	t.Run("the update fails", func(t *testing.T) {
+		p, api := newPlugin(t, working.URL)
+		api.On("GetPost", "post").Return(cardPost(link(working)), nil)
+		api.On("GetUser", "author").Return(pocketIDUser("author"), nil)
+		api.On("UpdatePost", mock.Anything).Return(nil, unavailable())
+		assertRefreshFailed(t, refreshCall(t, p))
+	})
+	t.Run("a post that is gone is not a failure", func(t *testing.T) {
+		p, api := newPlugin(t, working.URL)
+		api.On("GetPost", "post").Return(nil, notFound())
+		assert.Equal(t, http.StatusOK, refreshCall(t, p).Code)
+	})
+}
+
+func TestACorrectCardIsNotUpdated(t *testing.T) {
+	server := fakeOdoo(t, map[int]string{1: "Same name"}, nil)
+	defer server.Close()
+	p, api := newPlugin(t, server.URL)
+	api.On("GetUser", "author").Return(pocketIDUser("author"), nil)
+	post := cardPost(server.URL + "/odoo/tasks/1")
+	cards, ids, ok := p.cardsFor(t.Context(), post, nil, false)
+	require.True(t, ok)
+	api.On("GetPost", "post").Return(storedPost(t, applyCards(post, cards, ids)), nil)
+
+	assert.Equal(t, http.StatusOK, refreshCall(t, p).Code)
+	api.AssertNotCalled(t, "UpdatePost", mock.Anything)
+}
+
+func TestARefreshKeepsAnEditFromTheSameMoment(t *testing.T) {
+	server := fakeOdoo(t, map[int]string{1: "New name"}, nil)
+	defer server.Close()
+	p, api := newPlugin(t, server.URL)
+	api.On("GetUser", "author").Return(pocketIDUser("author"), nil)
+	edited := cardPost("Edited " + server.URL + "/odoo/tasks/1")
+	pinned := edited.Clone()
+	pinned.IsPinned = true
+	api.On("GetPost", "post").Return(cardPost(server.URL+"/odoo/tasks/1"), nil).Once()
+	api.On("GetPost", "post").Return(edited, nil).Once()
+	api.On("GetPost", "post").Return(pinned, nil).Once()
+	api.On("UpdatePost", mock.MatchedBy(func(updated *model.Post) bool {
+		return updated.Message == edited.Message && updated.IsPinned && updated.Attachments()[0].Title == "New name"
+	})).Return(edited, nil).Once()
+
+	assert.Equal(t, http.StatusOK, refreshCall(t, p).Code)
+}
+
+func TestARefreshAddsNoCardForANewLink(t *testing.T) {
+	server := fakeOdoo(t, map[int]string{1: "New name", 2: "Second task"}, nil)
+	defer server.Close()
+	p, api := newPlugin(t, server.URL)
+	api.On("GetUser", "author").Return(pocketIDUser("author"), nil)
+	api.On("GetPost", "post").Return(cardPost(server.URL+"/odoo/tasks/1 "+server.URL+"/odoo/tasks/2"), nil)
+	api.On("UpdatePost", mock.MatchedBy(func(updated *model.Post) bool {
+		return len(updated.Attachments()) == 1 && updated.Attachments()[0].Title == "New name"
+	})).Return(&model.Post{}, nil).Once()
+
+	assert.Equal(t, http.StatusOK, refreshCall(t, p).Code)
+}

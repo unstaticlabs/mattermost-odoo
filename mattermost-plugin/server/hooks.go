@@ -22,7 +22,7 @@ func (p *Plugin) MessageWillBePosted(c *plugin.Context, post *model.Post) (*mode
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
-	cards, taskIDs, ok := p.cardsFor(ctx, post, nil)
+	cards, taskIDs, ok := p.cardsFor(ctx, post, nil, false)
 	if !ok || len(taskIDs) == 0 {
 		return post, ""
 	}
@@ -45,7 +45,7 @@ func (p *Plugin) MessageWillBeUpdated(c *plugin.Context, newPost, oldPost *model
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
-	cards, taskIDs, ok := p.cardsFor(ctx, restored, taskIDsOf(oldPost))
+	cards, taskIDs, ok := p.cardsFor(ctx, restored, taskIDsOf(oldPost), false)
 	if !ok {
 		return restored, ""
 	}
