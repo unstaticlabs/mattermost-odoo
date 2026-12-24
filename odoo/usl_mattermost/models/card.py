@@ -48,7 +48,7 @@ class UslMattermostCard(models.Model):
     def _usl_mark_changed(self, task_ids):
         cards = self.sudo().search([("task_id", "in", list(task_ids))])
         if cards:
-            cards.write({"needs_push": True})
+            cards.write({"needs_push": True, "push_attempts": 0})
             self.env.ref("usl_mattermost.ir_cron_push_cards").sudo()._trigger()
 
     @api.model
@@ -66,7 +66,7 @@ class UslMattermostCard(models.Model):
         """Mark every card, after a change that can hide any task."""
         cards = self.sudo().search([("needs_push", "=", False)])
         if cards:
-            cards.write({"needs_push": True})
+            cards.write({"needs_push": True, "push_attempts": 0})
             self.env.ref("usl_mattermost.ir_cron_push_cards").sudo()._trigger()
 
     @api.model

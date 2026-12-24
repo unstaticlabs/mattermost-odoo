@@ -56,7 +56,7 @@ func (p *Plugin) status(ctx context.Context) pluginStatus {
 
 	client := p.odooClient()
 	if client == nil {
-		status.Odoo = &odooStatus{Error: "The Odoo URL or the plugin signing key is missing."}
+		status.Odoo = &odooStatus{Error: "The Odoo URL or the plugin signing key is missing or not valid. The Odoo URL must start with https://."}
 		return status
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

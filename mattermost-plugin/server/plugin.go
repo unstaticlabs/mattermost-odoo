@@ -62,7 +62,11 @@ func (p *Plugin) odooClient() *odoo.Client {
 	return &odoo.Client{
 		BaseURL: config.odooURL(),
 		Key:     config.pluginKey(),
-		HTTP:    &http.Client{Timeout: 10 * time.Second},
+		HTTP: &http.Client{
+			Timeout: 10 * time.Second,
+			// A redirect would send the signed body to another host.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 

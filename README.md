@@ -36,7 +36,7 @@ server first, then from System Console > Plugins > Odoo:
 
 | Environment variable | Setting | Value |
 |---|---|---|
-| `USL_ODOO_URL` | Odoo URL | `https://odoo.unstaticlabs.com` |
+| `USL_ODOO_URL` | Odoo URL, which must start with `https://` | `https://odoo.unstaticlabs.com` |
 | `USL_ODOO_PLUGIN_KEY` | Plugin signing key | the same value as Odoo's `usl_mattermost_plugin_key` file |
 | `USL_ODOO_WEBHOOK_KEY` | Odoo webhook key | the same value as Odoo's `usl_mattermost_webhook_key` file |
 | `USL_ODOO_PREVIOUS_WEBHOOK_KEY` | Previous Odoo webhook key | only during a rotation |
