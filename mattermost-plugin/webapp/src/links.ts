@@ -1,0 +1,65 @@
+const CODE = /(```|~~~)[\s\S]*?(?:\1|$)|(`+)(?!`)[\s\S]*?[^`]\2(?!`)/g;
+const ADDRESS = /https?:\/\/[^\s<>"'`|\\]+/g;
+const FILE = /^\/odoo\/(?:.*\/)?([1-9]\d*)\/(?:note|canvas)\/?$/;
+const TASK = /\/(?:tasks|project\.task|my-tasks|all-tasks|action-[^/]+)\/(\d+)\/?$/;
+
+function parse(address: string) {
+    try {
+        return new URL(address);
+    } catch {
+        return null;
+    }
+}
+
+// An address ends before the signs of the sentence, and before a bracket that it does not open.
+function trim(address: string) {
+    let end = address;
+    for (;;) {
+        const last = end[end.length - 1];
+        const closes = {')': '(', ']': '['}[last];
+        if ('.,;:!?*_~'.includes(last) || (closes && end.split(last).length > end.split(closes).length)) {
+            end = end.slice(0, -1);
+        } else {
+            return end;
+        }
+    }
+}
+
+// Odoo decides what an address leads to. This only keeps the question away
+// from the links that name no record.
+function namesARecord({hostname, pathname, search, hash}: URL) {
+    if (hostname === 'github.com') {
+        // The code of Odoo itself: github.com/odoo/odoo/pull/1.
+        return false;
+    }
+    if (pathname === '/web' || pathname === '/mail/view') {
+        return (/[?#&](?:res_)?id=\d/).test(search + hash);
+    }
+    return pathname.startsWith('/odoo/') && (FILE.test(pathname) || (/\/\d+\/?$/).test(pathname) || (/[?&]notes?=\d/).test(search));
+}
+
+// recordLinks gives the addresses in a message that may name an Odoo record,
+// without the tasks that the post already shows as an attachment.
+export function recordLinks(message: string, shown: number[] = []): string[] {
+    if (!(/\/(?:odoo|web|mail)\b/).test(message)) {
+        return [];
+    }
+    const found = new Set<string>();
+    for (const [match] of message.replace(CODE, ' ').matchAll(ADDRESS)) {
+        // [https://…](https://…): the text of a link ends where its address starts.
+        for (const part of match.split('](')) {
+            const url = parse(trim(part));
+            if (url && namesARecord(url) && !shown.includes(Number(TASK.exec(url.pathname)?.[1]))) {
+                found.add(url.href);
+            }
+        }
+    }
+    return [...found].slice(0, 20);
+}
+
+// noteId is the id in the address of a note page or a canvas page of this Odoo.
+export function noteId(href: string, odoo: string): number | null {
+    const url = parse(href);
+    const found = url && url.origin === parse(odoo)?.origin && FILE.exec(url.pathname);
+    return found ? Number(found[1]) : null;
+}

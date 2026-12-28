@@ -1,7 +1,8 @@
 # mattermost-odoo
 
-Odoo task links in Mattermost become live cards. This repository holds both
-parts of the integration for `chat.unstaticlabs.com` and
+Odoo links in Mattermost show what they lead to: a task with its stage, people
+and deadline, any other record in a few words, and a Knowledge note that one
+reads whole in the right-hand panel. This repository holds both parts of the integration for `chat.unstaticlabs.com` and
 `odoo.unstaticlabs.com`:
 
 | Folder | What it is | How it ships |
@@ -12,6 +13,15 @@ parts of the integration for `chat.unstaticlabs.com` and
 
 Nobody links an account. Both apps log in with Pocket ID, and the Pocket ID
 user id joins a Mattermost user to an Odoo user.
+
+![Cards under two messages of a bot, and a note open in the panel](docs/images/note-panel.jpg)
+
+Two kinds of cards exist, and `docs/api.md` has the rule of each:
+
+- **Stored task cards.** The plugin adds a task's card to the post when its
+  author sends it, for a project that the channel may see. Mobile shows them too.
+- **Previews.** The web and desktop apps ask Odoo what the other links lead to,
+  with the rights of the person who looks. Bots' posts and notes have these.
 
 ## Status
 
@@ -106,8 +116,9 @@ deployment.
 
 The module lives here, so that a change to the API changes both parts in one
 commit. It follows `ARCHITECTURE.md` of the Odoo repository: an isolated custom
-module that depends only on `project` and `usl_pocketid`, and changes no Odoo
-core file.
+module that depends only on `project`, `usl_knowledge` and `usl_pocketid`, and
+changes no Odoo core file. What a link leads to is read by `usl_knowledge`, which
+answers the same question for the notes in Obsidian.
 
 ## Secrets
 

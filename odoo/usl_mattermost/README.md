@@ -1,8 +1,8 @@
 # USL Mattermost
 
 The Odoo side of the Mattermost integration. It gives the Mattermost plugin
-of this repository a signed API to read Odoo tasks as the Mattermost user, and
-it stores the links between Odoo projects and Mattermost channels.
+of this repository a signed API to read Odoo tasks, records and Knowledge notes
+as the Mattermost user, and it stores the links between Odoo projects and Mattermost channels.
 
 The API is in `../../docs/api.md`. The design is the document "Mattermost and
 Odoo integration: design".

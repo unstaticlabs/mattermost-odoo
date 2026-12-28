@@ -1,7 +1,7 @@
 {
     "id": "com.unstaticlabs.odoo",
     "name": "Odoo",
-    "description": "Shows Odoo task links as live cards. Built for chat.unstaticlabs.com; the Odoo side is the usl_mattermost module in the same repository.",
+    "description": "Shows what Odoo links lead to, and Knowledge notes in full. Built for chat.unstaticlabs.com; the Odoo side is the usl_mattermost module in the same repository.",
     "homepage_url": "https://github.com/unstaticlabs/mattermost-odoo",
     "support_url": "https://github.com/unstaticlabs/mattermost-odoo/issues",
     "icon_path": "assets/starter-template-icon.svg",

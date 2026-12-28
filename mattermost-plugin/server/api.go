@@ -25,6 +25,10 @@ func (p *Plugin) initRouter() *mux.Router {
 	// For the plugin settings page. Mattermost sets Mattermost-User-ID.
 	router.HandleFunc("/api/v1/status", p.handleStatus).Methods(http.MethodGet)
 
+	// For the web app: what the person who looks may see in Odoo.
+	router.HandleFunc("/api/v1/records", p.handleRecords).Methods(http.MethodPost)
+	router.HandleFunc("/api/v1/notes/{id:[1-9][0-9]{0,9}}", p.handleNote).Methods(http.MethodGet)
+
 	return router
 }
 
