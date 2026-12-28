@@ -56,6 +56,29 @@ class TestMattermostPreview(MattermostCase):
         self.private_project.message_unsubscribe(self.member.partner_id.ids)
         self.assertIsNone(self._note("member", self.secret))
 
+    def test_a_note_that_is_archived_or_deleted(self):
+        page = f"/odoo/{self.note.id}/note"
+        self.note.active = False
+        self.assertEqual(self._records("member", page)[0]["name"], "Week")
+        self.assertEqual(self._note("member", self.note)["text"], "We chose **blue**.")
+        self.note.unlink()
+        self.assertEqual(self._records("member", page), [None])
+        self.assertIsNone(self._note("member", self.note))
+
+    def test_another_company(self):
+        company = self.env["res.company"].create({"name": "Elsewhere"})
+        project = self.env["project.project"].create({"name": "Away", "privacy_visibility": "employees", "company_id": company.id})
+        task = self.env["project.task"].create({"name": "Away task", "project_id": project.id})
+        note = self._file(project, "Away.md", "Far.")
+        contact = self.env["res.partner"].create({"name": "Away contact", "company_id": company.id})
+        paths = [f"/odoo/project.task/{task.id}", f"/odoo/{note.id}/note", f"/odoo/res.partner/{contact.id}"]
+        self.assertEqual(self._records("member", *paths), [None] * 3)
+        self.assertIsNone(self._note("member", note))
+        # A second company counts, although nobody ticks it here.
+        self.member.company_ids = [Command.link(company.id)]
+        self.assertEqual([one["name"] for one in self._records("member", *paths)], ["Away task", "Away", "Away contact"])
+        self.assertEqual(self._note("member", note)["text"], "Far.")
+
     def test_a_task(self):
         stage = self.env["project.task.type"].create({"name": "Doing", "project_ids": [Command.link(self.open_project.id)]})
         self.open_task.write({"stage_id": stage.id, "date_deadline": "2020-01-02 10:00:00"})
