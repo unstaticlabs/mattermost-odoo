@@ -19,6 +19,9 @@ const APIVersion = 1
 
 const defaultHTTPTimeout = 10 * time.Second
 
+// The transcript of a long meeting is the largest answer.
+const maxAnswerBytes = 8 << 20
+
 // Client calls the Odoo module usl_mattermost.
 type Client struct {
 	BaseURL string
@@ -189,6 +192,26 @@ func (c *Client) Links(ctx context.Context, subject, channelID string) (*LinksRe
 	return &result, err
 }
 
+// Records calls records/read as the Pocket ID user `subject`. An address that
+// leads to nothing this person can open answers null.
+func (c *Client) Records(ctx context.Context, subject string, urls []string) ([]json.RawMessage, error) {
+	var result struct {
+		Records []json.RawMessage `json:"records"`
+	}
+	err := c.post(ctx, "/usl/mattermost/records/read", map[string]any{"user": subject, "urls": urls}, &result)
+	return result.Records, err
+}
+
+// Note calls note/read as the Pocket ID user `subject`. The answer is null for
+// a note that this person cannot open.
+func (c *Client) Note(ctx context.Context, subject string, id int) (json.RawMessage, error) {
+	var result struct {
+		Note json.RawMessage `json:"note"`
+	}
+	err := c.post(ctx, "/usl/mattermost/note/read", map[string]any{"user": subject, "id": id}, &result)
+	return result.Note, err
+}
+
 func (c *Client) post(ctx context.Context, path string, fields map[string]any, result any) error {
 	fields["v"] = APIVersion
 	// A random request id makes every signature unique, so Odoo can refuse
@@ -230,7 +253,7 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, resul
 		return err
 	}
 	defer response.Body.Close()
-	answer, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	answer, err := io.ReadAll(io.LimitReader(response.Body, maxAnswerBytes))
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,8 @@ from .. import signing
 _logger = logging.getLogger(__name__)
 
 API_VERSIONS = {1}
+# How many links one call may ask about, as in usl_knowledge.
+MOST_LINKS = 100
 MESSAGES = {
     "bad_signature": "The signature does not match.",
     "stale_timestamp": "The timestamp is missing or more than 5 minutes away.",
@@ -138,6 +140,23 @@ class UslMattermostApi(http.Controller):
                 _field(data, "channel_id", str),
                 task_ref,
             )
+
+        return self._authenticated(handler)
+
+    @route("/usl/mattermost/records/read", methods=["POST"], **ROUTE_OPTIONS)
+    def records_read(self, **_kwargs):
+        def handler(service, data):
+            urls = _field(data, "urls", list)
+            if len(urls) > MOST_LINKS or not all(isinstance(url, str) for url in urls):
+                raise BadRequest(f"'urls' must be at most {MOST_LINKS} texts.")
+            return service._api_read_records(_field(data, "user", str), urls)
+
+        return self._authenticated(handler)
+
+    @route("/usl/mattermost/note/read", methods=["POST"], **ROUTE_OPTIONS)
+    def note_read(self, **_kwargs):
+        def handler(service, data):
+            return service._api_read_note(_field(data, "user", str), _field(data, "id", int))
 
         return self._authenticated(handler)
 

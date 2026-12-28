@@ -42,7 +42,7 @@ must be active and internal. The module runs the request as that user
 (`with_user`). It never matches by email: Odoo logins are not always emails.
 
 The plugin sends a user only for a change that the user makes in their own
-session. A post that a plugin or an admin makes or edits for another user
+session, or for what they look at in it. A post that a plugin or an admin makes or edits for another user
 never reads Odoo with that user's rights: the old cards stay.
 
 Trust: the plugin key acts for any Pocket ID user, and a Mattermost system
@@ -64,6 +64,8 @@ no card and no action.
 | `POST /usl/mattermost/task/watch` | Records that a post shows a task, so Odoo can ask the plugin to refresh it | the user who posted the link |
 | `POST /usl/mattermost/link` | Adds or removes a link between a project and a channel | the user who typed the command |
 | `POST /usl/mattermost/links` | The projects linked to a channel | the user who typed the command |
+| `POST /usl/mattermost/records/read` | What the links of the posts on screen lead to | the user who looks |
+| `POST /usl/mattermost/note/read` | The whole text of a Knowledge note | the user who looks |
 | `GET /usl/mattermost/health` | Version and status | no user |
 
 ### Odoo → plugin
@@ -82,6 +84,25 @@ no card and no action.
    portal users" (`portal`).
 
 Otherwise it answers "not visible", and the link stays a plain link.
+
+This rule is for the task cards that the plugin stores in the post, which
+everyone in the channel sees. The previews below need no such rule.
+
+## Previews for the person who looks
+
+The web app finds the Odoo links in each post on screen, and asks what they
+lead to with the rights of the person who looks (`records/read`), as the
+Obsidian plugin of Knowledge does. Two people in one channel may see different
+previews of one message. Nothing is stored in the post, and a record that the
+person cannot open looks like an address that leads nowhere: the link stays a
+plain link. So this works for every post, those of bots included.
+
+The links on screen together make one request. The web app keeps an answer for
+a minute, and asks again only when a post comes on screen or the window comes
+back in front after that. It skips the tasks that the post stores as cards.
+
+The Mattermost mobile apps do not run the web part of a plugin: they show the
+stored task cards, and open every other link in the browser.
 
 ## Channel links
 
@@ -247,6 +268,49 @@ the projects whose name contains it.
 
 `projects` lists only the projects the user may read. `hidden` counts the
 other links of the channel. Errors: `no_user`.
+
+### `POST /usl/mattermost/records/read`
+
+`urls` has at most 100 addresses. `records` has one entry for each, in the same
+order: a preview, or `null` when the address leads to nothing that the user can
+open. For an unknown user, all are `null`.
+
+```json
+{"v": 1, "user": "7f8d5bad-3b03-44c0-a758-fd351d7bc0d4", "urls": ["https://odoo.unstaticlabs.com/odoo/project.task/3278", "https://odoo.unstaticlabs.com/odoo/135/note", "https://odoo.unstaticlabs.com/odoo/res.partner/7"]}
+```
+
+```json
+{
+  "v": 1, "ok": true,
+  "records": [
+    {"type": "task", "id": 3278, "name": "Restore the Mattermost connector", "url": "https://odoo.unstaticlabs.com/odoo/project.task/3278", "project": "[USL] CIO", "stage": "In progress", "closed": false, "assignees": ["Roger"], "deadline": "2026-10-20", "late": false},
+    {"type": "note", "id": 135, "name": "Weekly meeting", "url": "https://odoo.unstaticlabs.com/odoo/135/note", "project": "[USL] CIO", "excerpt": "We chose the blue one."},
+    {"type": "record", "id": 7, "name": "Glass maker", "url": "https://odoo.unstaticlabs.com/odoo/res.partner/7", "kind": "Contact", "fields": [{"label": "City", "value": "Nice"}]}
+  ]
+}
+```
+
+- `project` of a task is `null` when the user may not read the project, and
+  `stage` and `deadline` when the task has none. `deadline` is the day in the
+  user's time zone.
+- `type` is `canvas` for a Knowledge canvas, with the fields of a note.
+- `fields` has at most 3 entries, in the user's language, as `kind`.
+
+### `POST /usl/mattermost/note/read`
+
+```json
+{"v": 1, "user": "7f8d5bad-3b03-44c0-a758-fd351d7bc0d4", "id": 135}
+```
+
+```json
+{"v": 1, "ok": true, "note": {"id": 135, "type": "note", "name": "Weekly meeting", "url": "https://odoo.unstaticlabs.com/odoo/135/note", "project": "[USL] CIO", "text": "We chose the **blue** one."}}
+```
+
+`note` is `null` when the user cannot open it. `text` is Markdown, as one reads
+it: without the properties, the comments, and a title that repeats the name,
+and with links to other files turned into their addresses in Odoo. A picture of
+the vault is a link to the page in Odoo. For a canvas, `text` holds the words
+of its cards, not the drawing.
 
 ### `GET /usl/mattermost/health`
 

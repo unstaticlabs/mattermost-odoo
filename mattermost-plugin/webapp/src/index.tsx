@@ -2,18 +2,26 @@
 // See LICENSE.txt for license information.
 
 import manifest from 'manifest';
+import React from 'react';
 import type {Store} from 'redux';
 
 import type {GlobalState} from '@mattermost/types/store';
 
 import type {PluginRegistry} from 'types/mattermost-webapp';
 
+import NotePanel, {NoteTitle} from './components/note_panel';
+import RecordCards from './components/record_cards';
 import StatusSetting from './components/status_setting';
+import {onOpen} from './reader';
+
+import './styles.scss';
 
 export default class Plugin {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     public async initialize(registry: PluginRegistry, store: Store<GlobalState>) {
         registry.registerAdminConsoleCustomSetting('Status', StatusSetting, {showTitle: true});
+        registry.registerPostMessageAttachmentComponent(RecordCards);
+        const {showRHSPlugin} = registry.registerRightHandSidebarComponent(NotePanel, <NoteTitle/>);
+        onOpen(() => store.dispatch(showRHSPlugin));
     }
 }
 

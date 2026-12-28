@@ -10,7 +10,7 @@ import {createRoot} from 'react-dom/client';
 
 type RegisterSetting = (name: string, component: React.ComponentType, options: {showTitle: boolean}) => void;
 type RegisteredPlugin = {
-    initialize(registry: {registerAdminConsoleCustomSetting: RegisterSetting}, store: unknown): Promise<void>;
+    initialize(registry: Record<string, unknown>, store: unknown): Promise<void>;
 };
 
 function buildPluginBundle() {
@@ -46,6 +46,7 @@ test('registers and renders the production Status setting with host React', asyn
         mockResolvedValueOnce({ok: false, status: 503});
     Object.defineProperties(window, {
         React: {configurable: true, value: React},
+        ReactRedux: {configurable: true, value: {useSelector: jest.fn()}},
         registerPlugin: {configurable: true, value: registerPlugin},
         fetch: {configurable: true, value: fetchStatus},
         IS_REACT_ACT_ENVIRONMENT: {configurable: true, value: true, writable: true},
@@ -61,7 +62,15 @@ test('registers and renders the production Status setting with host React', asyn
         expect(registerPlugin).toHaveBeenCalledTimes(1);
         const [id, plugin] = registerPlugin.mock.calls[0];
         expect(id).toBe('com.unstaticlabs.odoo');
-        await plugin.initialize({registerAdminConsoleCustomSetting: registerSetting}, {});
+        const registerAttachment = jest.fn();
+        const registerPanel = jest.fn(() => ({showRHSPlugin: {type: 'show'}}));
+        await plugin.initialize({
+            registerAdminConsoleCustomSetting: registerSetting,
+            registerPostMessageAttachmentComponent: registerAttachment,
+            registerRightHandSidebarComponent: registerPanel,
+        }, {});
+        expect(registerAttachment).toHaveBeenCalledWith(expect.any(Function));
+        expect(registerPanel).toHaveBeenCalledWith(expect.any(Function), expect.anything());
 
         expect(registerSetting).toHaveBeenCalledWith('Status', expect.any(Function), {showTitle: true});
         const [, StatusSetting] = registerSetting.mock.calls[0];
