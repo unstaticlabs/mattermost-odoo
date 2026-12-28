@@ -20,13 +20,10 @@ OPEN_FILES = re.compile(r"/odoo/(?:.*/)?knowledge/?")
 RECORD_FIELDS = 3
 PROPERTIES = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
 # Each part has an end: a long text with signs that nothing closes takes no longer than another one.
-MARKS = re.compile(
-    # What Obsidian does not show when somebody reads.
-    r"(?P<hidden>%%.*?%%|<!--(?:(?!<!--|-->).)*+-->)"
-    # > [!note]- Title: Obsidian shows the title of the box, and not its kind.
-    r"|^(?P<quote>[ \t]*(?:>[ \t]*)+)\[![\w-]+\][+-]?[ \t]*(?P<title>[^\n]*)",
-    re.M | re.S,
-)
+# What Obsidian does not show when somebody reads.
+HIDDEN = re.compile(r"%%.*?%%|<!--(?:(?!<!--|-->).)*+-->", re.S)
+# > [!note]- Title: Obsidian shows the title of the box, and not its kind.
+BOX = re.compile(r"^(?P<quote>[ \t]*(?:>[ \t]*)+)\[![\w-]+\][+-]?[ \t]*(?P<title>[^\n]*)", re.M)
 LINKS = re.compile(
     # [[Note#Heading|Text]], ![[Note]] and ![[Picture.png|300]].
     r"(?P<embed>!?)\[\[(?P<target>[^\[\]|#^\\\n]*+)(?P<heading>[^\[\]|\\\n]*+)(?:\\?\|(?P<name>[^\[\]\n]*+))?\]\]"
@@ -46,7 +43,8 @@ def rewrite(text, marks, new):
     """The text with each of these marks written as `new` says, except in its code."""
     parts, at = [], 0
     for found in marks.finditer(without_code(text)):
-        parts += [text[at:found.start()], new(found)]
+        # What a mark shows may hold code, so it comes from the text itself.
+        parts += [text[at:found.start()], new(found, lambda group, found=found: text[slice(*found.span(group))].strip())]
         at = found.end()
     return "".join([*parts, text[at:]])
 
@@ -152,13 +150,10 @@ class UslMattermostPreview(models.AbstractModel):
         """The text as one reads it: its links lead to Odoo, and what Obsidian hides is not in it."""
         text = PROPERTIES.sub("", (file.text or "").replace("\r\n", "\n"))
 
-        def mark(found):
-            if found["hidden"]:
-                return ""
-            title = text[slice(*found.span("title"))].strip()
-            return found["quote"] + (f"**{title}**\n{found['quote']}" if title else "")
+        def box(found, said):
+            return found["quote"] + (f"**{said('title')}**\n{found['quote']}" if said("title") else "")
 
-        text = rewrite(text, MARKS, mark)
+        text = rewrite(rewrite(text, HIDDEN, lambda found, said: ""), BOX, box)
         # The name is above the text already.
         title, _, rest = text.lstrip().partition("\n")
         if title.strip() == f"# {file.name}":
@@ -167,7 +162,7 @@ class UslMattermostPreview(models.AbstractModel):
         targets = {target_of(found) for found in LINKS.finditer(without_code(text))} - {""}
         leads = file._find(targets, file.path) if targets else {}
 
-        def lead(found):
+        def lead(found, said):
             target = target_of(found)
             url = self._file_url(leads[target]) if target and leads[target] else None
             if found["path"]:
@@ -175,7 +170,7 @@ class UslMattermostPreview(models.AbstractModel):
             shown = target.split("/")[-1].removesuffix(".md")
             if found["picture"] is not None or found["embed"]:
                 # Only the page in Odoo has the pictures.
-                return link(found["picture"] or shown or "…", url or here)
-            return link((found["name"] or shown or found["heading"].strip("#^")).strip(), url)
+                return link(said("picture") or shown or "…", url or here)
+            return link(said("name") or shown or said("heading").strip("#^"), url)
 
         return rewrite(text, LINKS, lead).strip()

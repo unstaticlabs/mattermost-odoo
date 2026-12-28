@@ -98,8 +98,8 @@ class TestMattermostPreview(MattermostCase):
             "![[Photos/Shop.png|300]] ![A shelf](shelf.png) ![web](https://example.com/a.png)",
             "| [[Map.canvas\\|map]] | [web](https://example.com) | [gone](Gone.md) |",
             "![[Map.canvas]] ![[Plan]] [[#Monday|see]] [up](#Monday) [[Map.canvas#One]]",
-            "`[[Map.canvas]] %%kept%%`",
-            "> [!note]- To decide",
+            "`[[Map.canvas]] %%kept%%` [[Map.canvas|`map` of %%x%%]] ![`shelf`](shelf.png)",
+            "> [!note]- To decide %%soon%%",
             "> Blue?",
         ])
         self.assertEqual(self._note("outsider", self.note)["text"].split("\n"), [
@@ -107,7 +107,7 @@ class TestMattermostPreview(MattermostCase):
             f"[Shop.png]({here}) [A shelf]({here}) ![web](https://example.com/a.png)",
             f"| [map]({map_}) | [web](https://example.com) | [gone]({here}) |",
             f"[Map.canvas]({map_}) [Plan]({here}) see [up]({here}) [Map.canvas]({map_})",
-            "`[[Map.canvas]] %%kept%%`",
+            f"`[[Map.canvas]] %%kept%%` [`map` of]({map_}) [`shelf`]({here})",
             "> **To decide**",
             "> ",
             "> Blue?",
