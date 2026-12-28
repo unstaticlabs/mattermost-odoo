@@ -1,3 +1,5 @@
+import time
+
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.models import get_public_method
@@ -95,6 +97,7 @@ class TestMattermostPreview(MattermostCase):
             "See [[Map.canvas|the map]], [[Secret]] and [it](Map.canvas). %%To check%%",
             "![[Photos/Shop.png|300]] ![A shelf](shelf.png) ![web](https://example.com/a.png)",
             "| [[Map.canvas\\|map]] | [web](https://example.com) | [gone](Gone.md) |",
+            "![[Map.canvas]] ![[Plan]] [[#Monday|see]] [up](#Monday) [[Map.canvas#One]]",
             "`[[Map.canvas]] %%kept%%`",
             "> [!note]- To decide",
             "> Blue?",
@@ -103,10 +106,18 @@ class TestMattermostPreview(MattermostCase):
             f"See [the map]({map_}), Secret and [it]({map_}). ",
             f"[Shop.png]({here}) [A shelf]({here}) ![web](https://example.com/a.png)",
             f"| [map]({map_}) | [web](https://example.com) | [gone]({here}) |",
+            f"[Map.canvas]({map_}) [Plan]({here}) see [up]({here}) [Map.canvas]({map_})",
             "`[[Map.canvas]] %%kept%%`",
             "> **To decide**",
             "> ",
             "> Blue?",
         ])
+        # Signs that nothing closes take no longer than words.
+        start = time.process_time()
+        for odd in ("[", "[[a", "![", "![[a", "[](", "![](", "](a(", "](()", "<!--", "%%", "`", "](", "<", "> ", "> [!a]", "[[a|", "\\|"):
+            for text in (odd * 30000, f"![[{odd * 30000}", f"{odd}\n" * 30000):
+                self.note.text = text
+                self.env["usl.mattermost.service"]._readable(self.note)
+        self.assertLess(time.process_time() - start, 20)
         self.note.text = False
         self.assertEqual(self._note("outsider", self.note)["text"], "")

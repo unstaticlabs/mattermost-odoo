@@ -61,16 +61,14 @@ export default function NotePanel() {
 
     const note = read?.id === id ? read?.note : undefined;
 
-    // A link to another note opens here.
+    // A link to another note opens here, and one to this note, such as a picture, in Odoo.
     const follow = (event: React.MouseEvent) => {
         const link = (event.target as Element).closest('a');
         const other = note && link && noteId(link.href, note.url);
-        if (other && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        if (other && other !== id && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
             event.preventDefault();
             event.stopPropagation();
-            if (other !== id) {
-                followNote({id: other, name: link.textContent || ''});
-            }
+            followNote({id: other, name: link.textContent || ''});
         }
     };
 

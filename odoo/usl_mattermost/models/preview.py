@@ -5,11 +5,11 @@ the cards and the rules are those of `usl_knowledge`. Nothing is stored.
 """
 
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from odoo import api, models
 
-from odoo.addons.usl_knowledge.models.knowledge_note import links, replace_links, without_code
+from odoo.addons.usl_knowledge.models.knowledge_note import without_code
 
 FILES = "usl.knowledge.canvas"
 # The page of a note or a canvas, /odoo/5/note, and the list with files open in it,
@@ -19,17 +19,44 @@ OPEN_FILES = re.compile(r"/odoo/(?:.*/)?knowledge/?")
 # A card says what a record is, not all that its list shows.
 RECORD_FIELDS = 3
 PROPERTIES = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
-# What Obsidian does not show when somebody reads.
-HIDDEN = re.compile(r"%%.*?%%|<!--.*?-->", re.S)
-# > [!note]- Title: Obsidian shows the title of the box, and not its kind.
-CALLOUT = re.compile(r"^(?P<quote>[ \t]*(?:>[ \t]*)+)\[![\w-]+\][+-]?[ \t]*(?P<title>.*)$", re.M)
-# ![[Picture.png|300]] and ![Text](Picture.png): only the page in Odoo has the pictures.
-PICTURE = re.compile(r"!\[\[(?P<file>[^\[\]|#^\n]+)[^\[\]\n]*\]\]|!\[(?P<name>[^\[\]\n]*)\]\((?!https?://)[^()\n]*\)")
-WIKI = re.compile(r"\[\[(?P<target>[^\[\]|\\\n]+)(?:\\?\|(?P<name>[^\[\]\n]*))?\]\]")
+# Each part has an end: a long text with signs that nothing closes takes no longer than another one.
+MARKS = re.compile(
+    # What Obsidian does not show when somebody reads.
+    r"(?P<hidden>%%.*?%%|<!--(?:(?!<!--|-->).)*+-->)"
+    # > [!note]- Title: Obsidian shows the title of the box, and not its kind.
+    r"|^(?P<quote>[ \t]*(?:>[ \t]*)+)\[![\w-]+\][+-]?[ \t]*(?P<title>[^\n]*)",
+    re.M | re.S,
+)
+LINKS = re.compile(
+    # [[Note#Heading|Text]], ![[Note]] and ![[Picture.png|300]].
+    r"(?P<embed>!?)\[\[(?P<target>[^\[\]|#^\\\n]*+)(?P<heading>[^\[\]|\\\n]*+)(?:\\?\|(?P<name>[^\[\]\n]*+))?\]\]"
+    # ![Text](Picture.png). One from a site shows as it is.
+    r"|!\[(?P<picture>[^\[\]\n]*+)\]\((?!https?://)(?P<file>[^()\n]*+)\)"
+    # The end of [Text](Note.md#Heading "Title").
+    r"|\]\((?P<path><[^<>\n]++>|(?:[^()\s<>]|\([^()\s<>]*+\))++)(?:[ \t]+\"[^\"\n]*+\")?\)",
+)
+ELSEWHERE = re.compile(r"[a-z][a-z0-9+.-]*:|/", re.I)
 
 
 def link(name, url):
     return f"[{name}]({url})" if url else name
+
+
+def rewrite(text, marks, new):
+    """The text with each of these marks written as `new` says, except in its code."""
+    parts, at = [], 0
+    for found in marks.finditer(without_code(text)):
+        parts += [text[at:found.start()], new(found)]
+        at = found.end()
+    return "".join([*parts, text[at:]])
+
+
+def target_of(found):
+    """The file that a link names, or nothing for a site and for a heading of the same note."""
+    if found["target"] is not None:
+        return found["target"].strip()
+    address = (found["file"] or found["path"] or "").strip("<>")
+    return "" if ELSEWHERE.match(address) else unquote(address.partition("#")[0])
 
 
 class UslMattermostPreview(models.AbstractModel):
@@ -124,28 +151,31 @@ class UslMattermostPreview(models.AbstractModel):
     def _readable(self, file):
         """The text as one reads it: its links lead to Odoo, and what Obsidian hides is not in it."""
         text = PROPERTIES.sub("", (file.text or "").replace("\r\n", "\n"))
-        for found in reversed([*HIDDEN.finditer(without_code(text))]):
-            text = text[:found.start()] + text[found.end():]
-        for found in reversed([*CALLOUT.finditer(without_code(text))]):
-            quote, title = found["quote"], text[found.start("title"):found.end("title")].strip()
-            text = text[:found.start()] + (f"{quote}**{title}**\n{quote}" if title else quote) + text[found.end():]
+
+        def mark(found):
+            if found["hidden"]:
+                return ""
+            title = text[slice(*found.span("title"))].strip()
+            return found["quote"] + (f"**{title}**\n{found['quote']}" if title else "")
+
+        text = rewrite(text, MARKS, mark)
         # The name is above the text already.
         title, _, rest = text.lstrip().partition("\n")
         if title.strip() == f"# {file.name}":
             text = rest
         here = self._file_url(file)
-        # First: a picture has the marks of a link too, and the first change of a text wins.
-        changes = [
-            {"old": found[0], "new": link((found["file"] or found["name"] or "").split("/")[-1].strip() or "…", here)}
-            for found in PICTURE.finditer(without_code(text))
-        ]
-        known = [*links(text)]
-        leads = file._find({one.target for one in known}, file.path) if known else {}
-        for one in known:
-            url = leads[one.target] and self._file_url(leads[one.target])
-            if wiki := WIKI.fullmatch(one.markup):
-                name = wiki["name"] or one.target.split("/")[-1].removesuffix(".md") or wiki["target"].lstrip("#")
-                changes.append({"old": one.markup, "new": link(name.strip(), url)})
-            else:
-                changes.append({"old": one.markup, "new": f"]({url or here})"})
-        return (replace_links(text, changes) if changes else text).strip()
+        targets = {target_of(found) for found in LINKS.finditer(without_code(text))} - {""}
+        leads = file._find(targets, file.path) if targets else {}
+
+        def lead(found):
+            target = target_of(found)
+            url = self._file_url(leads[target]) if target and leads[target] else None
+            if found["path"]:
+                return found[0] if ELSEWHERE.match(found["path"].strip("<>")) else f"]({url or here})"
+            shown = target.split("/")[-1].removesuffix(".md")
+            if found["picture"] is not None or found["embed"]:
+                # Only the page in Odoo has the pictures.
+                return link(found["picture"] or shown or "…", url or here)
+            return link((found["name"] or shown or found["heading"].strip("#^")).strip(), url)
+
+        return rewrite(text, LINKS, lead).strip()

@@ -33,3 +33,12 @@ test('knows the pages of the notes of this Odoo', () => {
     expect(noteId('https://other.test/odoo/5/note', ODOO)).toBeNull();
     expect(noteId(`${ODOO}/odoo/project.task/5`, ODOO)).toBeNull();
 });
+
+test('takes no time with a message made to be slow', () => {
+    const start = performance.now();
+    for (const odd of [')', '`', '~', '[', '](', '`a', '` `` ', `${ODOO}/odoo/5/note)`, `${ODOO}/odoo/5/note](`]) {
+        recordLinks(`${ODOO}/odoo/5/note${odd.repeat(16000)}`);
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(recordLinks(`${ODOO}/odoo/${'😀'.repeat(100)}/5/note ${ODOO}/odoo/6/note`)).toEqual([`${ODOO}/odoo/6/note`]);
+});

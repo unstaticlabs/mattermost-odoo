@@ -144,6 +144,22 @@ test('reads a note, and those it links to, without leaving the conversation', as
     expect([container.querySelector('h1')!.textContent, text()]).toEqual(['Weekly meeting', 'Blue. The transcript']);
     expect(container.querySelector<HTMLAnchorElement>('.odoo-note__bar a')!.href).toBe(NOTE.url);
 
+    // A picture leads to the page of this note in Odoo: the browser opens it.
+    const link = container.querySelector<HTMLAnchorElement>('.odoo-note__text a')!;
+    const other = link.href;
+    link.href = NOTE.url;
+    const click = new MouseEvent('click', {bubbles: true, cancelable: true});
+    let kept = true;
+    window.addEventListener('click', (event) => {
+        kept = !event.defaultPrevented;
+        event.preventDefault();
+    }, {once: true});
+    await act(async () => {
+        link.dispatchEvent(click);
+    });
+    expect([kept, text()]).toEqual([true, 'Blue. The transcript']);
+    link.href = other;
+
     await act(async () => container.querySelector<HTMLAnchorElement>('.odoo-note__text a')!.click());
     expect([container.querySelector('h1')!.textContent, text()]).toEqual(['Transcript', 'Ada: blue?']);
     expect(open).toHaveBeenCalledTimes(1);

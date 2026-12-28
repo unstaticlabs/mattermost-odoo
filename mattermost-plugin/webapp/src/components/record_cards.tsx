@@ -1,5 +1,5 @@
 import {recordLinks} from 'links';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {useSelector} from 'react-redux';
 import {openNote} from 'reader';
 import {useRecords} from 'records';
@@ -122,7 +122,10 @@ function Cards({urls, onHeightChange}: {urls: string[]; onHeightChange?: () => v
 // RecordCards shows, under a message, the Odoo records that it links to.
 export default function RecordCards({postId, onHeightChange}: {postId: string; onHeightChange?: () => void}) {
     const post = useSelector((state: GlobalState) => state.entities.posts.posts[postId]);
-    const urls = post && !post.state ? recordLinks(post.message, (post.props?.usl_odoo_task_ids as number[] | undefined)?.map(Number)) : [];
+    const message = post?.message || '';
+    const state = post?.state;
+    const shown = post?.props?.usl_odoo_task_ids as number[] | undefined;
+    const urls = useMemo(() => (state ? [] : recordLinks(message, shown?.map(Number))), [message, shown, state]);
     return urls.length ? (
         <Cards
             urls={urls}
